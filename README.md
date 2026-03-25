@@ -1,234 +1,100 @@
 # ReqLLMGateway
 
-**OpenAI-compatible LLM proxy. Drop into Phoenix. Done.**
+OpenAI-compatible HTTP proxy for LLM providers. Implemented as a Plug that can be mounted in any Phoenix or Plug-based application. Routes requests to multiple providers through ReqLLM.
 
-```elixir
-# In your router.ex
-forward "/v1/chat/completions", ReqLLMGateway.Plug
-```
+## Status
 
-That's it. You now have a production-ready LLM gateway.
+| Metric | Value |
+|--------|-------|
+| Version | 0.1.0 |
+| Elixir | >= 1.14 |
+| Runtime deps | 10 |
+| Dev/test deps | 5 |
+| Modules (.ex) | 12 |
+| Test files | 5 |
+| CI | No dedicated CI workflow (last run was a devcontainer update, failed) |
+| Hex published | No (package metadata is configured in mix.exs) |
 
-## What You Get
+## What it does
 
-- ✅ **OpenAI-compatible endpoint** - Works with existing SDKs (Python, JS, curl)
-- ✅ **45+ providers, 665+ models** - Powered by ReqLLM
-- ✅ **Multi-provider routing** - `openai:gpt-4`, `anthropic:claude-3-sonnet`, `google:gemini-pro`
-- ✅ **Production-ready security** - Rate limiting, error sanitization, configurable CORS
-- ✅ **Built-in telemetry** - Emit events for observability
-- ✅ **Usage tracking** - ETS-backed stats (no database needed)
-- ✅ **Automatic cost tracking** - ReqLLM knows pricing for all models
-- ✅ **LiveDashboard** - See usage stats at `/dashboard/req_llm`
+- Exposes an OpenAI-compatible `/v1/chat/completions` endpoint.
+- Delegates to ReqLLM for provider routing. Provider is selected by model string prefix (e.g., `openai:gpt-4`, `anthropic:claude-3-sonnet`).
+- Tracks usage in ETS (no database required).
+- Emits telemetry events for request lifecycle.
+- Includes a LiveDashboard page for usage stats.
+- Rate limiting via Hammer.
+- Model name parsing and cost estimation via built-in pricing tables.
 
-## Installation
-
-Add to `mix.exs`:
-
-```elixir
-def deps do
-  [
-    {:req_llm_gateway, "~> 0.1.0"}
-  ]
-end
-```
-
-## Quick Start
-
-### 1. Configure API Keys
-
-ReqLLM automatically picks up API keys from environment variables:
+## Setup
 
 ```bash
-export OPENAI_API_KEY="sk-..."
-export ANTHROPIC_API_KEY="sk-ant-..."
-export GOOGLE_API_KEY="..."
-# ... and so on for other providers
+git clone https://github.com/jmanhype/req_llm_gateway
+cd req_llm_gateway
+mix deps.get
+mix test --no-start
 ```
 
-Or configure explicitly:
+### Mount in a Phoenix app
 
 ```elixir
-# config/config.exs
-config :req_llm,
-  openai_api_key: System.get_env("OPENAI_API_KEY"),
-  anthropic_api_key: System.get_env("ANTHROPIC_API_KEY"),
-  google_api_key: System.get_env("GOOGLE_API_KEY")
-```
-
-### 2. Add to Router
-
-```elixir
-# lib/my_app_web/router.ex
+# router.ex
 scope "/v1" do
   forward "/chat/completions", ReqLLMGateway.Plug
 end
 
-# Add LiveDashboard page
+# Optional: LiveDashboard page
 live_dashboard "/dashboard",
-  additional_pages: [
-    req_llm: ReqLLMGateway.LiveDashboard
-  ]
+  additional_pages: [req_llm: ReqLLMGateway.LiveDashboard]
 ```
 
-### 3. Use It
+### Standalone demo
 
 ```bash
-curl http://localhost:4000/v1/chat/completions \
-  -H "Content-Type: application/json" \
-  -d '{
-    "model": "openai:gpt-4",
-    "messages": [{"role": "user", "content": "Hello!"}]
-  }'
+export OPENAI_API_KEY="sk-..."
+mix run -e "ReqLLMGateway.Application.start(:normal, [])"
+# or
+mix demo
 ```
 
-## Model Routing
+## Modules
 
-ReqLLMGateway supports 45+ providers via ReqLLM:
+| Module | Purpose |
+|--------|---------|
+| `ReqLLMGateway.Plug` | Plug endpoint, request handling |
+| `ReqLLMGateway.LLMClient` | ReqLLM wrapper |
+| `ReqLLMGateway.ModelParser` | Parses `provider:model` strings |
+| `ReqLLMGateway.Pricing` | Cost calculation per model |
+| `ReqLLMGateway.Usage` | ETS-based usage tracking |
+| `ReqLLMGateway.Telemetry` | Telemetry event definitions |
+| `ReqLLMGateway.LiveDashboard` | Phoenix LiveDashboard page |
+| `ReqLLMGateway.Application` | OTP application |
+| `ReqLLMGateway.DemoEndpoint` | Standalone demo server |
+| `ReqLLMGateway.DemoRouter` | Demo routing |
+| `Mix.Tasks.Demo` | `mix demo` task |
 
-**Specify provider explicitly:**
-```json
-{"model": "openai:gpt-4"}
-{"model": "anthropic:claude-3-opus-20240229"}
-{"model": "google:gemini-1.5-pro"}
-{"model": "groq:llama3-70b"}
-{"model": "xai:grok-beta"}
-```
+## Dependencies
 
-**Or use default provider:**
-```json
-{"model": "gpt-4"}  // Uses default_provider from config
-```
+| Dependency | Purpose |
+|-----------|---------|
+| plug ~> 1.14 | HTTP interface |
+| jason ~> 1.4 | JSON codec |
+| plug_cowboy ~> 2.6 | HTTP server |
+| telemetry ~> 1.2 | Event emission |
+| phoenix_live_dashboard ~> 0.8 | Dashboard UI |
+| req_llm ~> 1.0.0-rc.6 | LLM provider routing |
+| decimal ~> 2.1 | Cost arithmetic |
+| hammer ~> 6.1 | Rate limiting |
+| telemetry_metrics ~> 0.6 | Metric definitions |
+| telemetry_poller ~> 1.0 | Periodic measurements |
 
-**Supported providers include:**
-- OpenAI, Anthropic, Google, AWS Bedrock
-- Groq, xAI, Cerebras, OpenRouter
-- And 35+ more!
+## Limitations
 
-## Response Format
-
-Standard OpenAI response + optional extensions:
-
-```json
-{
-  "choices": [...],
-  "usage": {"prompt_tokens": 10, "completion_tokens": 20},
-  "x_req_llm": {
-    "provider": "openai",
-    "latency_ms": 342,
-    "cost_usd": 0.000063
-  }
-}
-```
-
-## Works With Existing Tools
-
-**Python:**
-```python
-from openai import OpenAI
-
-client = OpenAI(base_url="http://localhost:4000/v1", api_key="not-needed")
-response = client.chat.completions.create(
-    model="anthropic:claude-3-sonnet-20240229",
-    messages=[{"role": "user", "content": "Hello!"}]
-)
-```
-
-**JavaScript, Go, Ruby** - Any OpenAI-compatible SDK works.
-
-## Configuration Options
-
-```elixir
-# ReqLLMGateway config
-config :req_llm_gateway,
-  # Default provider when model has no prefix (default: "openai")
-  default_provider: "openai",
-
-  # Include x_req_llm extension in responses (default: true)
-  include_extensions: true,
-
-  # Optional gateway authentication
-  api_key: System.get_env("GATEWAY_API_KEY"),
-
-  # Rate limiting: {max_requests, time_window_ms} (default: {100, 60_000})
-  rate_limit: {100, 60_000},  # 100 requests per minute
-
-  # CORS origins (default: "*" for dev, set specific origins for production)
-  cors_origins: ["https://yourdomain.com"],  # or "*" or "https://app.com"
-
-  # Error verbosity: :detailed (dev) or :sanitized (prod) (default: :sanitized)
-  error_verbosity: :sanitized
-
-# ReqLLM provider API keys
-config :req_llm,
-  openai_api_key: System.get_env("OPENAI_API_KEY"),
-  anthropic_api_key: System.get_env("ANTHROPIC_API_KEY"),
-  google_api_key: System.get_env("GOOGLE_API_KEY")
-  # ... add keys for other providers as needed
-```
-
-## Usage Tracking
-
-Stats are automatically tracked in ETS:
-
-```elixir
-ReqLLMGateway.Usage.get_all()
-#=> [
-#  %{
-#    date: ~D[2024-01-15],
-#    provider: "openai",
-#    model: "gpt-4",
-#    calls: 42,
-#    total_tokens: 2140,
-#    cost_usd: 0.128,
-#    avg_latency_ms: 325
-#  }
-#]
-```
-
-Or view in LiveDashboard at `/dashboard/req_llm`.
-
-## Telemetry
-
-Emits standard telemetry events:
-
-- `[:req_llm_gateway, :request, :start]`
-- `[:req_llm_gateway, :request, :stop]` - includes tokens, latency
-- `[:req_llm_gateway, :request, :exception]`
-
-Hook into your existing observability stack.
-
-## Testing
-
-Mock the LLM client in tests:
-
-```elixir
-# config/test.exs
-config :req_llm_gateway,
-  llm_client: MyApp.LLMClientMock
-```
-
-See `test/` directory for examples.
-
-## That's It
-
-~500 lines of code. Zero JavaScript. No database. Just Elixir.
-
-Add it to your Phoenix app and you have a production-ready LLM gateway with telemetry, usage tracking, and multi-provider routing.
-
-**Heads will explode.** 🤯
-
-## Security Features
-
-- ✅ **Rate limiting** - Built-in protection against abuse (100 req/min default)
-- ✅ **Error sanitization** - Production mode prevents information disclosure
-- ✅ **Configurable CORS** - Set allowed origins for your production environment
-- ✅ **Atom exhaustion protection** - Safe parameter handling prevents DoS attacks
-- ✅ **Optional authentication** - Add API key requirement via config
-
-## Current Limitations
-
-- **No streaming** - `stream: true` returns an error (coming soon)
-- **No persistence** - Usage data is in-memory (restart = reset)
+- No CI workflow for tests. The only GitHub Action is a devcontainer build.
+- req_llm is at release candidate (1.0.0-rc.6); API may change.
+- Usage tracking is ETS-only. Data is lost on restart.
+- Pricing tables are static and will drift from actual provider pricing.
+- 5 test files for 12 modules. Coverage is partial.
+- Not published to Hex despite having package metadata configured.
 
 ## License
 
